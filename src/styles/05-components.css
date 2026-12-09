@@ -1,0 +1,50 @@
+.local-clock { margin-left: 6px; white-space: nowrap; }
+.brand { min-width: 265px; }
+.brand-word { letter-spacing: .16em; }
+.history-legend { display: flex; gap: 13px; margin: 0 0 7px 1px; color: #64757a; font: 7px var(--mono); letter-spacing: .06em; }
+.history-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.history-key { display: inline-block; width: 12px; height: 2px; }
+.population-key { background: #a6d8bd; }
+.biomass-key { background: #8eb5c9; }
+.history-chart { display: block; width: 100%; height: 66px; }
+.history-note { color: #4d5f64; font: 6px var(--mono); letter-spacing: .07em; margin-top: 2px; }
+.resilience-row { margin-top: -7px; }
+.resilience-icon { color: #bca5e4; }
+.resilience-track i { background: #a992d7; }
+.pulse-status.watch { color: #d6bc86; }
+.pulse-status.stressed { color: #dc937d; }
+.world-modal { width: min(480px, 100%); }
+.form-field { display: grid; gap: 8px; margin-top: 16px; color: #778a84; font: 8px var(--mono); letter-spacing: .1em; }
+.form-field input, .form-field select {
+  appearance: none;
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid rgba(175,203,199,.16);
+  border-radius: 0;
+  padding: 0 12px;
+  background: #0b1419;
+  color: #dce6df;
+  font: 12px var(--mono);
+  letter-spacing: 0;
+  outline: none;
+}
+.form-field input:focus, .form-field select:focus { border-color: rgba(155,220,192,.55); }
+.form-hint { margin: 15px 0 6px !important; font-size: 10px !important; }
+.form-status { min-height: 12px; color: #d39a82; font: 9px var(--mono); }
+.modal-submit {
+  width: 100%;
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 13px;
+  border: 1px solid rgba(155,220,192,.35);
+  background: rgba(155,220,192,.08);
+  color: var(--mint);
+  font: 8px var(--mono);
+  letter-spacing: .1em;
+  cursor: pointer;
+  transition: background .18s, border-color .18s;
+}
+.modal-submit:hover { background: rgba(155,220,192,.14); border-color: rgba(155,220,192,.6); }
+.modal-submit span { font-size: 15px; }

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#080d11" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="GENESIS is an interactive artificial biosphere. Observe life, settlements, resources, and emergent civilization on a living procedural world." />
+    <title>GENESIS — World Systems Laboratory</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#home" aria-label="GENESIS home">
+          <span class="brand-mark"><i></i><i></i><i></i></span>
+          <span class="brand-word">GENESIS</span>
+          <span class="brand-divider"></span>
+          <span class="brand-edition">FIELD SYSTEMS <b> / 001</b></span>
+        </a>
+        <div class="topbar-center"><span class="status-dot"></span><span>WORLD INSTANCE</span><strong id="world-instance">BASELINE / FIELD 001</strong></div>
+        <div class="topbar-right">
+          <button class="topbar-action seed-action" id="copy-seed-button" title="Copy reproducible world seed"><span id="world-seed-label">SEED 186001</span></button>
+          <button class="topbar-action" id="new-world-button">NEW WORLD</button>
+          <button class="topbar-action" id="import-button">IMPORT</button>
+          <button class="topbar-action primary-action" id="export-button">EXPORT</button>
+          <span class="local-clock" id="local-clock">--:--:-- UTC</span>
+          <span class="topbar-divider"></span>
+          <button class="icon-button" id="about-button" aria-label="About GENESIS" title="About GENESIS">i</button>
+        </div>
+      </header>
+
+      <main class="workspace" id="home">
+        <aside class="left-rail panel">
+          <div class="panel-kicker">OBSERVATORY <span>01—04</span></div>
+          <div class="world-heading">
+            <div class="eyebrow">ARTIFICIAL BIOSPHERE</div>
+            <h1>Worlds are<br /><em>made of rules.</em></h1>
+            <p class="intro-copy">A seeded biosphere model. Follow the links between climate, available resources, population and settlement resilience.</p>
+          </div>
+          <div class="rule"></div>
+          <div class="section-head"><span>WORLD VITALS</span><span class="live-tag"><i></i> LIVE</span></div>
+          <div class="vitals-grid">
+            <article class="vital-card"><span class="vital-label">POPULATION</span><strong id="population-value">12,480</strong><span class="vital-foot"><b id="population-delta">+0.4%</b> vs previous cycle</span><div class="microline"><i id="population-meter" style="width:64%"></i></div></article>
+            <article class="vital-card"><span class="vital-label">BIOMASS INDEX</span><strong id="biomass-value">78.4<span class="unit">%</span></strong><span class="vital-foot"><b id="biomass-delta">+1.2%</b> vs initial state</span><div class="microline"><i id="biomass-meter" style="width:78%"></i></div></article>
+            <article class="vital-card"><span class="vital-label">MEAN TEMP.</span><strong id="temperature-value">18.6<span class="unit">°C</span></strong><span class="vital-foot">Global surface average</span><div class="microline warm"><i id="temperature-meter" style="width:46%"></i></div></article>
+            <article class="vital-card"><span class="vital-label">FRESH WATER</span><strong id="water-value">63.2<span class="unit">%</span></strong><span class="vital-foot">Accessible reserve</span><div class="microline blue"><i id="water-meter" style="width:63%"></i></div></article>
+          </div>
+          <div class="rule"></div>
+          <div class="section-head"><span>SPECIES LEDGER</span><span class="muted-note">3 CLASSES</span></div>
+          <div class="species-list" id="species-list">
+            <div class="species-row"><span class="species-swatch aeris"></span><span class="species-name">AERIS</span><span class="species-count" id="species-aeris">5,280</span><span class="species-share" id="share-aeris">42%</span></div>
+            <div class="species-row"><span class="species-swatch mycel"></span><span class="species-name">MYCEL</span><span class="species-count" id="species-mycel">4,240</span><span class="species-share" id="share-mycel">34%</span></div>
+            <div class="species-row"><span class="species-swatch terran"></span><span class="species-name">TERRAN</span><span class="species-count" id="species-terran">2,960</span><span class="species-share" id="share-terran">24%</span></div>
+          </div>
+          <div class="species-bar"><i class="aeris-fill" id="bar-aeris"></i><i class="mycel-fill" id="bar-mycel"></i><i class="terran-fill" id="bar-terran"></i></div>
+          <div class="rule"></div>
+          <div class="section-head"><span>OBSERVATION HISTORY</span><span class="muted-note">36 SAMPLES MAX</span></div>
+          <div class="history-legend"><span><i class="history-key population-key"></i> POPULATION</span><span><i class="history-key biomass-key"></i> BIOMASS</span></div>
+          <canvas class="history-chart" id="history-chart" aria-label="History chart showing recent population and biomass trends" role="img"></canvas>
+          <div class="history-note">SERIES NORMALISED TO VISIBLE RANGE</div>
+          <div class="rail-footer"><span>SIMULATION CORE</span><span class="core-version">v0.2.0</span></div>
+        </aside>
+
+        <section class="viewport-panel" aria-label="Interactive three-dimensional planet view">
+          <div class="viewport-topline"><div><span class="eyebrow">PLANETARY VIEW</span><span class="view-coordinates" id="view-coordinates">LAT 00.00° / LNG 00.00°</span></div><div class="viewport-actions"><button class="view-chip active" data-view="globe">GLOBE</button><button class="view-chip" data-view="systems">SYSTEMS</button><button class="view-chip" data-view="night">NIGHT</button></div></div>
+          <div id="scene-container" class="scene-container">
+            <div class="scene-vignette"></div>
+            <div class="orbit-label orbit-one"><span class="orbit-label-line"></span><span>ORBITAL FIELD 01</span></div>
+            <div class="orbit-label orbit-two"><span class="orbit-label-line"></span><span>MAGNETIC SHELL</span></div>
+            <div class="planet-caption"><span class="caption-rule"></span><span>AURELIA-01</span><small>TERRESTRIAL MODEL / 1.00 R⊕</small></div>
+            <div class="scene-hint"><span class="mouse-icon"></span> DRAG TO ORBIT <i></i> SCROLL TO ZOOM <i></i> SELECT A MARKER</div>
+            <div class="loading-state" id="loading-state"><div class="loader-ring"></div><span>INITIALISING PLANETARY SYSTEM</span></div>
+            <div class="focus-card hidden" id="focus-card"><button class="focus-close" id="focus-close" aria-label="Close selection">×</button><span class="eyebrow" id="focus-type">ENTITY / 0000</span><strong id="focus-name">Unknown entity</strong><p id="focus-description">Observing life signature…</p><div class="focus-meta"><span>SPECIES</span><b id="focus-species">—</b></div><div class="focus-meta"><span>REGION</span><b id="focus-region">—</b></div><div class="focus-meta"><span>STATUS</span><b class="healthy-text" id="focus-status">ACTIVE</b></div></div>
+            <div class="scene-legend"><span><i class="legend-dot city-dot"></i> SETTLEMENT</span><span><i class="legend-dot life-dot"></i> LIFE FORM</span><span><i class="legend-dot pulse-dot"></i> ORGANISM</span></div>
+          </div>
+          <div class="timebar">
+            <div class="time-readout"><span class="eyebrow">SIMULATION DATE</span><strong id="simulation-date">YEAR 001 / DAY 001</strong><span class="time-status" id="time-status"><i></i> PAUSED</span></div>
+            <div class="timeline"><div class="timeline-track"><div class="timeline-fill" id="timeline-fill"></div><div class="timeline-marker" id="timeline-marker"></div></div><div class="timeline-labels"><span>GENESIS</span><span id="cycle-label">CYCLE 001</span><span>FUTURE →</span></div></div>
+            <div class="time-controls"><button class="play-button" id="play-button" aria-label="Start simulation"><span class="play-icon"></span></button><div class="speed-control"><span>SPEED</span><button class="speed-button active" data-speed="1">1×</button><button class="speed-button" data-speed="2">2×</button><button class="speed-button" data-speed="4">4×</button><button class="speed-button" data-speed="8">8×</button></div></div>
+          </div>
+        </section>
+
+        <aside class="right-rail panel">
+          <div class="panel-kicker">SYSTEMS MONITOR <span>02—04</span></div>
+          <div class="section-head first-section"><span>ENVIRONMENTAL SYSTEMS</span><span class="pulse-status" id="system-status">● NOMINAL</span></div>
+          <div class="system-list">
+            <div class="system-row"><div class="system-icon climate-icon">◌</div><div class="system-info"><span>CLIMATE STABILITY</span><small id="climate-copy">Within habitable range</small></div><strong id="climate-value">92.6</strong></div>
+            <div class="system-track"><i id="climate-track" style="width:92.6%"></i></div>
+            <div class="system-row"><div class="system-icon water-icon">⌁</div><div class="system-info"><span>HYDROLOGICAL CYCLE</span><small id="hydro-copy">Reservoirs replenishing</small></div><strong id="hydro-value">63.2</strong></div>
+            <div class="system-track blue-track"><i id="hydro-track" style="width:63.2%"></i></div>
+            <div class="system-row"><div class="system-icon energy-icon">ϟ</div><div class="system-info"><span>ENERGY BALANCE</span><small id="energy-copy">Net positive generation</small></div><strong id="energy-value">81.4</strong></div>
+            <div class="system-track gold-track"><i id="energy-track" style="width:81.4%"></i></div>
+          </div>
+          <div class="system-row resilience-row"><div class="system-icon resilience-icon">⌂</div><div class="system-info"><span>ECOSYSTEM RESILIENCE</span><small>Recovery capacity index</small></div><strong id="resilience-value">71.8</strong></div>
+          <div class="system-track resilience-track"><i id="resilience-track" style="width:71.8%"></i></div>
+          <div class="rule"></div>
+          <div class="section-head"><span>SETTLEMENT NETWORK</span><span class="muted-note" id="settlement-count">08 ACTIVE</span></div>
+          <div class="settlement-list" id="settlement-list"></div>
+          <div class="rule"></div>
+          <div class="section-head"><span>INTERVENTION LAB</span><span class="muted-note">MANUAL INPUT</span></div>
+          <p class="intervention-copy">Introduce a controlled environmental change and observe the system response.</p>
+          <div class="intervention-grid">
+            <button class="intervention-button" data-action="rain"><span class="intervention-icon rain-icon">⌁</span><span>PRECIPITATION</span><small>+ WATER</small></button>
+            <button class="intervention-button" data-action="regrowth"><span class="intervention-icon seed-icon">✳</span><span>REWILDLING</span><small>+ BIOMASS</small></button>
+            <button class="intervention-button" data-action="conservation"><span class="intervention-icon shield-icon">◇</span><span>CONSERVATION</span><small>+ RESILIENCE</small></button>
+            <button class="intervention-button warning-action" data-action="heatwave"><span class="intervention-icon heat-icon">⌁</span><span>HEAT EVENT</span><small>CLIMATE STRESS</small></button>
+          </div>
+          <div class="rail-footer"><span>OBSERVATION MODE</span><span class="core-version">NON-DESTRUCTIVE</span></div>
+        </aside>
+      </main>
+
+      <footer class="bottom-strip">
+        <div class="event-feed"><span class="feed-label"><i></i> EVENT STREAM</span><div class="feed-items" id="event-feed"><span class="feed-item"><b>00:00</b> Biosphere initialised. First life signatures detected.</span></div></div>
+        <div class="footer-meta"><span>DETERMINISTIC CORE</span><span>·</span><span>ABSTRACT ECOLOGICAL MODEL</span><span class="footer-build">GENESIS / 0.2.0</span></div>
+      </footer>
+    </div>
+    <div class="modal-backdrop hidden" id="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title"><div class="about-modal"><button class="focus-close modal-close" id="about-close" aria-label="Close dialog">×</button><span class="eyebrow">FIELD SYSTEMS / 001</span><h2 id="about-title">Observe the system.<br /><em>Change one variable.</em></h2><p>GENESIS is an interactive, seeded biosphere model. Its environmental state, species ledger, settlements and sampled organisms are updated by explicit rules in the simulation core.</p><p>The population ledger is aggregate. Visible organism markers are a sample, not every simulated inhabitant. The model is designed for experimentation and reproducibility; it is not a validated scientific forecast.</p><div class="modal-meta"><span>RENDERER</span><b>THREE.JS / WEBGL</b><span>SIMULATION</span><b>SEEDED / RULE-DRIVEN</b><span>VERSION</span><b>0.2.0 — WORLD SYSTEMS</b></div></div></div>
+    <input id="world-file-input" type="file" accept="application/json,.json" hidden />
+    <div class="modal-backdrop hidden" id="world-modal" role="dialog" aria-modal="true" aria-labelledby="world-title">
+      <form class="about-modal world-modal" id="world-form">
+        <button type="button" class="focus-close modal-close" id="world-close" aria-label="Close dialog">×</button>
+        <span class="eyebrow">INSTANCE CONFIGURATION / 001</span>
+        <h2 id="world-title">Create a<br /><em>new world.</em></h2>
+        <label class="form-field" for="seed-input"><span>WORLD SEED</span><input id="seed-input" name="seed" type="number" min="0" max="4294967295" step="1" value="186001" required /></label>
+        <label class="form-field" for="scenario-input"><span>INITIAL CONDITIONS</span><select id="scenario-input" name="scenario"><option value="baseline">Balanced biosphere</option><option value="arid">Arid transition</option><option value="recovery">Ecological recovery</option></select></label>
+        <p class="form-hint">The seed determines the initial settlement traits and organism sample. Reusing a seed reproduces the same starting world.</p>
+        <p class="form-status" id="import-status" aria-live="polite"></p>
+        <button class="modal-submit" type="submit">INITIALISE WORLD <span>↗</span></button>
+      </form>
+    </div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
