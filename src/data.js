@@ -112,8 +112,10 @@ export function geometryCenter(geometry) {
   const pairs = [];
   collectPairs(geometry.coordinates, pairs);
   if (!pairs.length) return null;
-  const longitude = pairs.reduce((sum, point) => sum + point[0], 0) / pairs.length;
   const latitude = pairs.reduce((sum, point) => sum + point[1], 0) / pairs.length;
+  const sinLongitude = pairs.reduce((sum, point) => sum + Math.sin(point[0] * Math.PI / 180), 0);
+  const cosLongitude = pairs.reduce((sum, point) => sum + Math.cos(point[0] * Math.PI / 180), 0);
+  const longitude = Math.atan2(sinLongitude, cosLongitude) * 180 / Math.PI;
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
   return { longitude, latitude };
 }
@@ -152,7 +154,7 @@ export function normalizeEvent(event) {
 export function normalizePower(payload) {
   const parameters = payload?.properties?.parameter;
   if (!parameters || typeof parameters !== 'object') throw new Error('NASA POWER returned no parameter series');
-  const keys = ['T2M', 'PRECTOTCORR', 'RH2M', 'WS2M'];
+  const keys = ['T2M', 'PRECTOTCORR', 'RH2M', 'WS2M', 'ALLSKY_SFC_SW_DWN'];
   const dates = Object.keys(parameters.T2M || parameters.PRECTOTCORR || {}).sort();
   return dates.map((date) => {
     const point = { date };
@@ -188,6 +190,27 @@ export function aqiDescription(value) {
   if (aqi <= 80) return 'Poor';
   if (aqi <= 100) return 'Very poor';
   return 'Extremely poor';
+}
+
+export function validNumericSamples(values) {
+  return values.map((value, index) => ({ value, index }))
+    .filter(({ value }) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)))
+    .map(({ value, index }) => ({ value: Number(value), index }));
+}
+
+export function eventMatchesCategory(event, filter) {
+  if (filter === 'all') return true;
+  const patterns = {
+    wildfires: /wild\s*fires?/i,
+    severeStorms: /storms?/i,
+    volcanoes: /volcano(?:es)?/i,
+  };
+  const pattern = patterns[filter];
+  if (!pattern) return false;
+  return (event?.categories || []).some((category) =>
+    pattern.test(String(category?.title || '')) ||
+    String(category?.id || '').toLowerCase() === filter.toLowerCase()
+  );
 }
 
 export function shortDate(value) {
