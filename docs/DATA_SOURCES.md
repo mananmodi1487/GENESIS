@@ -40,7 +40,7 @@ GENESIS requests public data directly from the provider services listed below. P
 
 - Endpoint: [Daily Point API](https://power.larc.nasa.gov/api/temporal/daily/point)
 - Documentation: [NASA POWER Daily API](https://power.larc.nasa.gov/docs/services/api/temporal/daily/)
-- Parameters used: T2M, PRECTOTCORR, RH2M, WS2M and ALLSKY_SFC_SW_DWN.
+- Parameters used and exposed in the selector: T2M (°C), PRECTOTCORR (mm/day), RH2M (%), WS2M (m/s) and ALLSKY_SFC_SW_DWN (kWh/m²/day).
 - The request uses a trailing 35-day date window ending five days before request time to reduce the chance of querying incomplete recent daily products. The plotted dates still come from the service response.
 - Missing sentinels (values at or below -900) are represented as missing data, never as real measurements.
 
