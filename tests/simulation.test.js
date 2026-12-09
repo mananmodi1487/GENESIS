@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildGibsUrl, buildWeatherUrl, buildPowerUrl, buildGbifUrl,
-  normalizeEvent, normalizePower, weatherDescription, aqiDescription, geometryCenter,
+  normalizeEvent, normalizePower, weatherDescription, aqiDescription, geometryCenter, validNumericSamples, eventMatchesCategory,
 } from '../src/data.js';
 
 test('NASA GIBS imagery request is a dated true-colour WMS request', () => {
@@ -69,4 +69,28 @@ test('invalid event coordinates remain unlocated, never guessed', () => {
   const event = normalizeEvent({ id: 'x', geometry: [{ type: 'Point', coordinates: ['unknown', null] }] });
   assert.equal(event.latitude, null);
   assert.equal(event.longitude, null);
+});
+
+test('missing chart values remain gaps and are never coerced to zero', () => {
+  const samples = validNumericSamples([21, null, undefined, -999, 24, '']);
+  assert.deepEqual(samples, [
+    { value: 21, index: 0 },
+    { value: -999, index: 3 },
+    { value: 24, index: 4 },
+  ]);
+});
+test('event categories match source titles even when IDs are numeric', () => {
+  const event = { categories: [{ id: 8, title: 'Wildfires' }, { id: 12, title: 'Severe Storms' }] };
+  assert.equal(eventMatchesCategory(event, 'wildfires'), true);
+  assert.equal(eventMatchesCategory(event, 'severeStorms'), true);
+  assert.equal(eventMatchesCategory(event, 'volcanoes'), false);
+});
+test('NASA POWER normalisation includes wind and solar radiation values', () => {
+  const points = normalizePower({ properties: { parameter: {
+    T2M: { '20261201': 21 }, PRECTOTCORR: { '20261201': 0.4 },
+    RH2M: { '20261201': 52 }, WS2M: { '20261201': 3.2 },
+    ALLSKY_SFC_SW_DWN: { '20261201': 5.7 },
+  } } });
+  assert.equal(points[0].WS2M, 3.2);
+  assert.equal(points[0].ALLSKY_SFC_SW_DWN, 5.7);
 });
