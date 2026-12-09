@@ -1,123 +1,76 @@
 <div align="center">
-  <img src="./favicon.svg" width="54" height="54" alt="GENESIS mark" />
+  <img src="./favicon.svg" width="48" height="48" alt="GENESIS mark" />
   <h1>GENESIS</h1>
-  <p><strong>World Systems Laboratory</strong></p>
-  <p>A seeded biosphere you can observe, perturb, save and reproduce.</p>
+  <p><strong>Earth Systems Observatory</strong></p>
+  <p>Real Earth imagery. Real environmental data. Traceable observations.</p>
   <p>
     <a href="https://github.com/mananmodi1487/GENESIS/actions/workflows/ci.yml"><img alt="Quality checks" src="https://github.com/mananmodi1487/GENESIS/actions/workflows/ci.yml/badge.svg" /></a>
     <img alt="Three.js" src="https://img.shields.io/badge/Three.js-0.187.0-111111?logo=threedotjs&logoColor=white" />
-    <img alt="Vite" src="https://img.shields.io/badge/Vite-8.4.2-646CFF?logo=vite&logoColor=white" />
+    <img alt="Vite" src="https://img.shields.io/badge/Vite-8.4.2-646CFF?logo=vite" />
     <img alt="License" src="https://img.shields.io/badge/License-MIT-8c9b91.svg" />
   </p>
 </div>
 
 ---
 
-GENESIS is an interactive, rule-driven model of a small artificial biosphere. A procedural planet provides the view; a deterministic simulation core updates environmental conditions, three abstract ecological classes, eight settlements and a sample of visible organisms.
+GENESIS is a browser-based Earth observation workspace. It replaces the original fictional biosphere with a real-data interface: NASA satellite imagery and curated natural-event records, Open-Meteo weather and air-quality model outputs, NASA POWER daily gridded meteorology, and GBIF georeferenced biodiversity occurrences.
 
-The project is designed as a laboratory rather than a game loop. Start a world from a seed, run its clock, inspect a settlement, introduce an intervention, and export the exact state to continue or share elsewhere.
+**Live application:** https://mananmodi1487.github.io/GENESIS/
 
-## Open the observatory
+## What is real in GENESIS
 
-**Live application:** enable GitHub Pages with **Settings → Pages → Build and deployment → GitHub Actions**. The deployment workflow publishes the site after a successful build on `main`.
+| View | Data | What the interface shows |
+|---|---|---|
+| 3D Earth | NASA Global Imagery Browse Services (GIBS) | MODIS Terra corrected-reflectance true-colour imagery with the actual observation date. If recent imagery is not available, GENESIS labels and uses NASA's historical Blue Marble composite instead. |
+| Natural events | NASA EONET v3 | Open curated event metadata, categories, dates, source links and reported GeoJSON locations. |
+| Local weather | Open-Meteo Forecast API | Current model conditions and a 24-hour hourly temperature series for a place selected by the user. |
+| Air quality | Open-Meteo Air Quality API | European AQI and pollutant model fields for the selected grid cell. These are model estimates, not certified station observations. |
+| Historical context | NASA POWER Daily API | Daily gridded temperature, precipitation, relative humidity and wind values for the selected coordinates. |
+| Biodiversity | GBIF Occurrence API | Published, georeferenced collection and observation records returned by a live taxon search, including media when supplied by the record. |
 
-**Run locally:**
+The UI shows empty or explicit error states when a provider cannot be reached. It does not fabricate replacement readings, event counts, species populations or locations.
 
-```bash
-git clone https://github.com/mananmodi1487/GENESIS.git
-cd GENESIS
-npm install
-npm run dev
-```
+## Data provenance and interpretation
 
-Open the local URL printed by Vite. The 3D view requires a browser with WebGL enabled.
+- NASA EONET provides curated natural-event metadata. Its event locations may be points or polygons, and some events do not contain geocoded geometry. Only returned coordinates are plotted.
+- NASA GIBS imagery is a satellite visualisation product, not a continuous live video stream. The image date displayed in the globe header is the imagery date, not the browser retrieval time.
+- Open-Meteo fields are numerical weather and air-quality model outputs. A model grid value must not be interpreted as a nearby weather-station measurement.
+- NASA POWER provides gridded solar and meteorological data. The chart uses the dates and values in the returned parameter series; missing-value sentinels are excluded.
+- GBIF occurrence counts represent indexed records matching a query, not the number of living organisms or a complete census of a species.
 
-## What is in the model
+Full endpoints, attribution and limitations are documented in the data sources guide.
 
-| System | State represented |
-|---|---|
-| Environment | Surface temperature, accessible water, biomass, climate index, energy and resilience |
-| Ecological classes | Aeris, Mycel and Terran populations with distinct environmental suitability curves |
-| Settlements | Eight persistent locations with population, prosperity, habitat and water-access traits |
-| Organism sample | Individually tracked markers with position, age and vitality |
-| Time | 360-day model years, pause state and 1× / 2× / 4× / 8× simulation speeds |
-| History | Rolling observations for population, biomass, water, temperature and climate |
-| Events | A bounded log of environmental events and user interventions |
+## Use it
 
-The population total is an aggregate quantity. The visible organism markers are a sample of the simulated biosphere—not a one-marker-per-inhabitant display.
+    git clone https://github.com/mananmodi1487/GENESIS.git
+    cd GENESIS
+    npm install
+    npm run dev
 
-## Experiments
-
-Three initial-condition presets are included:
-
-- **Balanced biosphere** — moderate initial resource availability and ecosystem resilience.
-- **Arid transition** — lower accessible water, lower biomass and higher mean temperature.
-- **Ecological recovery** — higher biomass, water availability and resilience.
-
-The intervention lab introduces precipitation, rewilding, conservation corridors or a heat event. These changes are applied to the same world state; the event stream records the input. The simulation does not claim that these simplified inputs predict real ecological outcomes.
-
-## Reproducibility and world files
-
-A world seed determines the initial settlement traits, sampled organisms and subsequent pseudo-random events. Reusing the same seed and scenario produces the same starting state.
-
-Use **Copy seed** to share the seed, **Export** to save a complete JSON world file, and **Import** to restore it. Exports include the simulation schema version, pseudo-random generator state, day accumulator, ledgers, event log and rolling history. A restored world resumes from the saved random state rather than starting a new random sequence.
-
-World files are local to the browser session. GENESIS does not send them to a server or require an account, API key or telemetry service.
+Node.js 22.12+ is recommended. The 3D globe needs a browser with WebGL. The data panels need an internet connection; no API key or account is required for the configured public endpoints.
 
 ## Controls
 
-| Input | Result |
-|---|---|
-| Drag on the planet | Orbit the camera |
-| Scroll over the planet | Zoom |
-| Select a marker | Inspect an organism sample or settlement |
-| Globe / Systems / Night | Change the rendering layer |
-| Play / Pause | Start or stop model time |
-| 1× / 2× / 4× / 8× | Change simulation speed |
-| Space | Start or pause when focus is outside a control |
-| Escape | Close the inspector or dialog |
+- Search for a city to load local weather, air-quality and NASA POWER data.
+- Drag the globe to rotate it and scroll to zoom.
+- Select a NASA EONET event in the feed or on the globe to inspect its record and open the provider source.
+- Filter open events by category.
+- Search a taxon in GBIF; open the original occurrence record or focus its coordinates on the globe.
+- Choose a NASA POWER variable to change the daily history chart.
+- Refresh the feeds without reloading the page.
 
-## Development
+## Quality checks
 
-**Requirements:** Node.js 22.12 or later and npm.
+    npm run check
+    npm run build
+    npm run preview
 
-```bash
-npm install
-npm run check
-npm run build
-npm run preview
-```
+The test suite covers endpoint construction, GeoJSON coordinate handling, missing-value treatment and data-label mappings without depending on live network availability.
 
-`npm run check` validates JavaScript syntax and runs the model tests with Node's built-in test runner. `npm run build` creates the production site in `dist/`.
+## Model boundary
 
-### Project map
-
-```text
-GENESIS/
-├── .github/
-│   └── workflows/       # CI and GitHub Pages deployment
-├── docs/
-│   └── MODEL.md         # State, rules and model boundaries
-├── src/
-│   ├── main.js          # UI, input handling and animation loop
-│   ├── planet.js        # Three.js scene, shaders and picking
-│   ├── simulation.js    # Seeded world model and world-file schema
-│   └── style.css        # Observatory interface
-├── tests/
-│   └── simulation.test.js
-├── index.html
-├── package.json
-└── vite.config.js
-```
-
-## Model boundaries
-
-GENESIS is an educational and exploratory software model. Its climate, biomass, water, energy, suitability and population equations are intentionally compact and are not calibrated against measured planetary or ecological data. Species are abstract classes; the model does not simulate consciousness, genetics, food webs or real animal behaviour. See [the model notes](./docs/MODEL.md) for the current equations and assumptions.
-
-## Contributing
-
-Bug reports and focused pull requests are welcome. Keep model changes deterministic, preserve the population-ledger invariants, and add a regression test for each new rule. See [CONTRIBUTING.md](./CONTRIBUTING.md).
+GENESIS is an observation and discovery interface, not an ecological forecast or a population simulator. It does not infer unobserved populations, create fictional settlements, or claim that a set of occurrence records represents all life on Earth.
 
 ## License
 
-MIT. See [LICENSE](./LICENSE).
+MIT. Third-party datasets and imagery remain subject to their own attribution and usage terms.

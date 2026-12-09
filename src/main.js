@@ -1,353 +1,424 @@
 import './style.css';
-import { LivingWorld } from './simulation.js';
-import { PlanetView } from './planet.js';
+import { EarthGlobe } from './planet.js';
+import {
+  SOURCES, requestJSON, buildGeocodingUrl, buildWeatherUrl, buildAirQualityUrl,
+  buildPowerUrl, buildGbifUrl, normalizeEvent, normalizePower,
+  weatherDescription, aqiDescription, shortDate,
+} from './data.js';
 
 const $ = (selector) => document.querySelector(selector);
-let world = new LivingWorld();
-let planetView;
-let rendererAvailable = true;
-let frameTime = 0;
-let uiTime = 0;
-let animationFrame = 0;
-let clockInterval = 0;
-let selectedEntity = null;
+const state = {
+  events: [], filter: 'all', selectedEvent: null, location: null, weather: null,
+  air: null, power: [], bioRecords: [], suggestions: [], powerVariable: 'T2M',
+  globe: null, refreshedAt: null,
+};
+const numberFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
+const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+})[char]);
 
-const number = (value) => Math.round(value).toLocaleString('en-US');
-const signed = (value) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-
-function timeLabel() {
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'UTC', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-  }).format(new Date()) + ' UTC';
+function setText(selector, value) {
+  const element = $(selector);
+  if (element) element.textContent = value ?? '—';
+}
+function setSourceStatus(source, status, text) {
+  const dot = $('#status-' + source);
+  const label = $('#status-' + source + '-text');
+  if (dot) dot.className = 'source-indicator ' + status;
+  if (label) label.textContent = text || status.toUpperCase();
+}
+function updateNetworkState() {
+  const states = ['nasa', 'meteo', 'gbif'].map((key) => $('#status-' + key).className);
+  const ready = states.filter((value) => value.includes('ready')).length;
+  const failed = states.filter((value) => value.includes('error')).length;
+  $('#network-state').textContent = ready >= 2 ? 'ONLINE' : failed ? (ready ? 'PARTIAL' : 'DEGRADED') : 'CONNECTING';
 }
 
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[character]);
-}
-
-function setMeter(id, value) {
-  const element = $(id);
-  element.style.width = `${clamp(value, 0, 100)}%`;
-}
-
-function drawHistory(history) {
-  const canvas = $('#history-chart');
+function drawLineChart(selector, values, unit) {
+  const canvas = $(selector);
   if (!canvas) return;
-  const bounds = canvas.getBoundingClientRect();
-  if (!bounds.width || !bounds.height) return;
+  const rect = canvas.getBoundingClientRect();
+  const width = Math.max(1, rect.width), height = Math.max(1, rect.height);
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
-  const width = Math.round(bounds.width * ratio);
-  const height = Math.round(bounds.height * ratio);
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width;
-    canvas.height = height;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  const left = 5, right = width - 7, top = 10, bottom = height - 12;
+  ctx.strokeStyle = 'rgba(176,199,210,.11)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 4; i += 1) {
+    const y = top + (bottom - top) * i / 3;
+    ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
   }
-  const context = canvas.getContext('2d');
-  context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  context.clearRect(0, 0, bounds.width, bounds.height);
-  const left = 2;
-  const top = 5;
-  const plotWidth = bounds.width - 4;
-  const plotHeight = bounds.height - 12;
-  context.strokeStyle = 'rgba(173, 196, 190, .10)';
-  context.lineWidth = 1;
-  for (let row = 0; row < 3; row += 1) {
-    const y = top + (plotHeight * row) / 2;
-    context.beginPath();
-    context.moveTo(left, y);
-    context.lineTo(left + plotWidth, y);
-    context.stroke();
-  }
-  if (history.length < 2) return;
-
-  const drawSeries = (key, color) => {
-    const values = history.map((point) => Number(point[key]));
-    const low = Math.min(...values);
-    const high = Math.max(...values);
-    const span = Math.max(high - low, key === 'population' ? 1 : 0.5);
-    context.beginPath();
-    values.forEach((value, index) => {
-      const x = left + (index / (values.length - 1)) * plotWidth;
-      const normalized = (value - low) / span;
-      const y = top + plotHeight - normalized * plotHeight;
-      if (index === 0) context.moveTo(x, y);
-      else context.lineTo(x, y);
-    });
-    context.strokeStyle = color;
-    context.lineWidth = 1.6;
-    context.lineJoin = 'round';
-    context.lineCap = 'round';
-    context.stroke();
-  };
-
-  drawSeries('population', '#a6d8bd');
-  drawSeries('biomass', '#8eb5c9');
-}
-
-function render(snapshot = world.getSnapshot()) {
-  $('#population-value').textContent = number(snapshot.population);
-  $('#biomass-value').innerHTML = `${snapshot.biomass.toFixed(1)}<span class="unit">%</span>`;
-  $('#temperature-value').innerHTML = `${snapshot.temperature.toFixed(1)}<span class="unit">°C</span>`;
-  $('#water-value').innerHTML = `${snapshot.water.toFixed(1)}<span class="unit">%</span>`;
-  $('#population-delta').textContent = signed(snapshot.populationDelta);
-  $('#population-delta').className = snapshot.populationDelta < 0 ? 'negative' : '';
-  $('#biomass-delta').textContent = `${snapshot.biomass >= 78.4 ? '+' : ''}${(snapshot.biomass - 78.4).toFixed(1)} pts`;
-  setMeter('#population-meter', (snapshot.population / 25000) * 100);
-  setMeter('#biomass-meter', snapshot.biomass);
-  setMeter('#temperature-meter', ((snapshot.temperature + 8) / 52) * 100);
-  setMeter('#water-meter', snapshot.water);
-
-  snapshot.species.forEach((species) => {
-    const share = (species.population / Math.max(snapshot.population, 1)) * 100;
-    $(`#species-${species.id}`).textContent = number(species.population);
-    $(`#share-${species.id}`).textContent = `${share.toFixed(1)}%`;
-    $(`#bar-${species.id}`).style.width = `${share}%`;
-  });
-
-  $('#climate-value').textContent = snapshot.climate.toFixed(1);
-  setMeter('#climate-track', snapshot.climate);
-  $('#climate-copy').textContent = snapshot.climate > 80 ? 'Within model comfort band' : snapshot.climate > 55 ? 'Elevated environmental stress' : 'System under sustained stress';
-  $('#hydro-value').textContent = snapshot.water.toFixed(1);
-  setMeter('#hydro-track', snapshot.water);
-  $('#hydro-copy').textContent = snapshot.water > 55 ? 'Surface reserves stable' : 'Fresh water reserve low';
-  $('#energy-value').textContent = snapshot.energy.toFixed(1);
-  setMeter('#energy-track', snapshot.energy);
-  $('#energy-copy').textContent = snapshot.energy > 65 ? 'Net positive generation' : 'Energy reserve contracting';
-  $('#resilience-value').textContent = snapshot.resilience.toFixed(1);
-  setMeter('#resilience-track', snapshot.resilience);
-
-  $('#simulation-date').textContent = `YEAR ${String(snapshot.year).padStart(3, '0')} / DAY ${String(snapshot.day).padStart(3, '0')}`;
-  $('#cycle-label').textContent = `CYCLE ${String(Math.floor(snapshot.elapsedDays / 30) + 1).padStart(3, '0')}`;
-  const yearProgress = ((snapshot.day - 1) / 360) * 100;
-  $('#timeline-fill').style.width = `${yearProgress}%`;
-  $('#timeline-marker').style.left = `${yearProgress}%`;
-  $('#time-status').innerHTML = `<i></i> ${snapshot.paused ? 'PAUSED' : 'RUNNING'}`;
-  $('#time-status').classList.toggle('running', !snapshot.paused);
-  $('#play-button').classList.toggle('is-playing', !snapshot.paused);
-  $('#play-button').setAttribute('aria-label', snapshot.paused ? 'Start simulation' : 'Pause simulation');
-  if (rendererAvailable) $('#loading-state').classList.add('hidden');
-  $('#world-seed-label').textContent = `SEED ${String(snapshot.seed).padStart(6, '0')}`;
-  $('#world-instance').textContent = `${snapshot.scenario.toUpperCase()} / FIELD ${String(snapshot.seed).slice(-3)}`;
-
-  const settlementMarkup = snapshot.settlements.map((settlement) => `
-    <button class="settlement-row" data-settlement="${escapeHtml(settlement.id)}" aria-label="Inspect ${escapeHtml(settlement.name)} settlement">
-      <span class="settlement-marker"></span><span class="settlement-name">${escapeHtml(settlement.name)}</span><span class="settlement-pop">${(settlement.population / 1000).toFixed(1)}k</span><span class="settlement-health">${Math.round(settlement.prosperity)}<small>%</small></span>
-    </button>`).join('');
-  $('#settlement-list').innerHTML = settlementMarkup;
-  $('#settlement-count').textContent = `${snapshot.settlements.length.toString().padStart(2, '0')} ACTIVE`;
-
-  const eventMarkup = snapshot.events.slice(0, 4).map((event) => `<span class="feed-item ${event.type}"><b>Y${String(event.year).padStart(3, '0')}·D${String(event.day).padStart(3, '0')}</b> ${escapeHtml(event.message)}</span>`).join('');
-  $('#event-feed').innerHTML = eventMarkup;
-  const systemStatus = snapshot.climate < 45 || snapshot.water < 22 ? 'STRESSED' : snapshot.climate < 70 || snapshot.water < 40 ? 'WATCH' : 'NOMINAL';
-  $('#system-status').textContent = `● ${systemStatus}`;
-  $('#system-status').className = `pulse-status ${systemStatus.toLowerCase()}`;
-  drawHistory(snapshot.history);
-  planetView?.sync(snapshot);
-  refreshSelection(snapshot);
-}
-
-function getSelection(selection) {
-  if (!selection) return null;
-  return selection.kind === 'agent' ? world.inspectAgent(selection.id) : world.inspectSettlement(selection.id);
-}
-
-function showSelection(selection) {
-  const data = getSelection(selection);
-  if (!data) return;
-  $('#focus-type').textContent = `${selection.kind === 'agent' ? 'SAMPLED ORGANISM' : 'SETTLEMENT'} / ${selection.id}`;
-  $('#focus-name').textContent = selection.kind === 'agent' ? `Organism ${selection.id.slice(-4)}` : data.name;
-  const species = world.species.find((item) => item.id === data.species);
-  const catalog = LivingWorld.speciesCatalog.find((item) => item.id === data.species);
-  $('#focus-description').textContent = selection.kind === 'agent'
-    ? `${catalog?.trait ?? 'A sampled organism'} represented in the visible field sample. This marker is not an individual from the full population ledger.`
-    : `A ${catalog?.name ?? data.species} settlement with ${number(data.population)} inhabitants and ${Math.round(data.prosperity)}% prosperity.`;
-  $('#focus-species').textContent = species?.name ?? data.species;
-  const coordinateLabel = `LAT ${Math.abs(data.latitude).toFixed(2)}° ${data.latitude >= 0 ? 'N' : 'S'} / LNG ${Math.abs(data.longitude).toFixed(2)}° ${data.longitude >= 0 ? 'E' : 'W'}`;
-  $('#focus-region').textContent = coordinateLabel.replace('LAT ', '').replace(' / LNG ', ' / ');
-  $('#view-coordinates').textContent = coordinateLabel;
-  $('#focus-status').textContent = selection.kind === 'agent' ? (data.vitality > 0.5 ? 'ACTIVE' : 'LOW VITALITY') : (data.prosperity > 55 ? 'THRIVING' : 'ADAPTING');
-  $('#focus-card').classList.remove('hidden');
-  planetView?.focus(data.latitude, data.longitude, selection.kind === 'agent' ? 7.9 : 8.7);
-  selectedEntity = selection;
-}
-
-function refreshSelection(snapshot) {
-  const selection = selectedEntity;
-  if (!selection) return;
-  const collection = selection.kind === 'agent' ? snapshot.agents : snapshot.settlements;
-  const data = collection.find((item) => item.id === selection.id);
-  if (!data) return;
-  $('#focus-region').textContent = `${Math.abs(data.latitude).toFixed(1)}° ${data.latitude >= 0 ? 'N' : 'S'} / ${Math.abs(data.longitude).toFixed(1)}° ${data.longitude >= 0 ? 'E' : 'W'}`;
-  $('#focus-status').textContent = selection.kind === 'agent' ? (data.vitality > 0.5 ? 'ACTIVE' : 'LOW VITALITY') : (data.prosperity > 55 ? 'THRIVING' : 'ADAPTING');
-}
-
-function closeSelection() {
-  selectedEntity = null;
-  $('#focus-card').classList.add('hidden');
-  $('#view-coordinates').textContent = 'LAT 00.00° / LNG 00.00°';
-  planetView?.resetCamera();
-}
-
-function openModal(id) {
-  const modal = $(id);
-  modal.classList.remove('hidden');
-  modal.querySelector('input, select, button')?.focus();
-}
-
-function closeModal(id) {
-  $(id).classList.add('hidden');
-}
-
-function startNewWorld() {
-  const input = $('#seed-input');
-  const seed = Number(input.value);
-  if (!Number.isSafeInteger(seed) || seed < 0 || seed > 4294967295) {
-    input.setCustomValidity('Enter a whole number between 0 and 4,294,967,295.');
-    input.reportValidity();
+  const valid = values.map((value, index) => ({ value: Number(value), index })).filter((point) => Number.isFinite(point.value));
+  if (valid.length < 2) {
+    ctx.fillStyle = '#71818b'; ctx.font = '11px sans-serif'; ctx.fillText('No data series available', 8, height / 2);
     return;
   }
-  input.setCustomValidity('');
-  world = new LivingWorld({ seed, scenario: $('#scenario-input').value });
-  world.setPaused(true);
-  planetView?.setSimulation(world);
-  closeModal('#world-modal');
-  closeSelection();
-  render();
+  const min = Math.min(...valid.map((point) => point.value));
+  const max = Math.max(...valid.map((point) => point.value));
+  const spread = Math.max(max - min, 0.5);
+  const xAt = (index) => left + index / Math.max(1, values.length - 1) * (right - left);
+  const yAt = (value) => bottom - (value - min) / spread * (bottom - top);
+  ctx.beginPath();
+  valid.forEach((point, index) => {
+    const x = xAt(point.index), y = yAt(point.value);
+    if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = '#a4d9c2'; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
+  const last = valid[valid.length - 1];
+  ctx.fillStyle = '#d1eadb'; ctx.beginPath(); ctx.arc(xAt(last.index), yAt(last.value), 3, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#84939c'; ctx.font = '10px monospace';
+  ctx.fillText(numberFormat.format(max) + ' ' + unit, left, 8);
+  ctx.fillText(numberFormat.format(min) + ' ' + unit, left, height - 1);
 }
 
-function exportWorld() {
-  const payload = JSON.stringify(world.serialize(), null, 2);
-  const blob = new Blob([payload], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = `genesis-world-${world.seed}-y${world.year}-d${world.day}.json`;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
+function setEmptyWeather(message) {
+  state.weather = null; state.air = null;
+  ['#temperature-value', '#humidity-value', '#wind-value', '#rain-value', '#aqi-value', '#pm25-value', '#pm10-value', '#ozone-value'].forEach((key) => setText(key, '—'));
+  setText('#temperature-note', '°C · no observation');
+  setText('#weather-description', message);
+  setText('#weather-time', '—');
+  setText('#aqi-state', 'Awaiting data');
+  drawLineChart('#forecast-chart', [], '');
 }
 
-async function importWorld(file) {
-  if (!file) return;
-  if (file.size > 8 * 1024 * 1024) throw new Error('World files must be smaller than 8 MB.');
-  const restored = LivingWorld.fromJSON(await file.text());
-  world = restored;
-  planetView?.setSimulation(world);
-  closeSelection();
-  render();
-}
-
-function bindControls() {
-  $('#play-button').addEventListener('click', () => {
-    world.setPaused(!world.paused);
-    render();
-  });
-  document.querySelectorAll('.speed-button').forEach((button) => button.addEventListener('click', () => {
-    world.setSpeed(Number(button.dataset.speed));
-    document.querySelectorAll('.speed-button').forEach((item) => item.classList.toggle('active', item === button));
-  }));
-  document.querySelectorAll('.view-chip').forEach((button) => button.addEventListener('click', () => {
-    document.querySelectorAll('.view-chip').forEach((item) => item.classList.toggle('active', item === button));
-    planetView?.setView(button.dataset.view);
-  }));
-  document.querySelectorAll('.intervention-button').forEach((button) => button.addEventListener('click', () => {
-    if (world.intervene(button.dataset.action)) {
-      button.classList.add('triggered');
-      window.setTimeout(() => button.classList.remove('triggered'), 420);
-      render();
-    }
-  }));
-  $('#focus-close').addEventListener('click', closeSelection);
-  $('#about-button').addEventListener('click', () => openModal('#about-modal'));
-  $('#about-close').addEventListener('click', () => closeModal('#about-modal'));
-  $('#new-world-button').addEventListener('click', () => {
-    $('#seed-input').value = String(world.seed);
-    $('#scenario-input').value = world.scenario;
-    $('#import-status').textContent = '';
-    openModal('#world-modal');
-  });
-  $('#world-form').addEventListener('submit', (event) => { event.preventDefault(); startNewWorld(); });
-  $('#world-close').addEventListener('click', () => closeModal('#world-modal'));
-  $('#export-button').addEventListener('click', exportWorld);
-  $('#import-button').addEventListener('click', () => $('#world-file-input').click());
-  $('#world-file-input').addEventListener('change', async (event) => {
-    try {
-      await importWorld(event.target.files?.[0]);
-      $('#import-status').textContent = '';
-    } catch (error) {
-      $('#import-status').textContent = error instanceof Error ? error.message : 'Unable to import this world file.';
-      openModal('#world-modal');
-    } finally {
-      event.target.value = '';
-    }
-  });
-  $('#copy-seed-button').addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(String(world.seed));
-      $('#world-seed-label').textContent = 'COPIED';
-      window.setTimeout(() => { $('#world-seed-label').textContent = `SEED ${String(world.seed).padStart(6, '0')}`; }, 1200);
-    } catch {
-      $('#world-seed-label').textContent = `SEED ${String(world.seed).padStart(6, '0')}`;
-    }
-  });
-  ['#about-modal', '#world-modal'].forEach((id) => $(id).addEventListener('click', (event) => {
-    if (event.target.id === id.slice(1)) closeModal(id);
-  }));
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      closeModal('#about-modal');
-      closeModal('#world-modal');
-      closeSelection();
-    }
-    if (event.code === 'Space' && !['INPUT', 'TEXTAREA', 'BUTTON', 'SELECT'].includes(document.activeElement.tagName)) {
-      event.preventDefault();
-      world.setPaused(!world.paused);
-      render();
-    }
-  });
-  $('#settlement-list').addEventListener('click', (event) => {
-    const row = event.target.closest('[data-settlement]');
-    if (row) showSelection({ kind: 'settlement', id: row.dataset.settlement });
-  });
-  window.addEventListener('resize', () => drawHistory(world.getSnapshot().history), { passive: true });
-}
-
-function animate(now) {
-  animationFrame = requestAnimationFrame(animate);
-  if (!frameTime) frameTime = now;
-  const delta = Math.min((now - frameTime) / 1000, 0.1);
-  frameTime = now;
-  const changed = world.step(delta);
-  if (changed || (now - uiTime > 900)) {
-    render();
-    uiTime = now;
+function renderLocationResults(results) {
+  const host = $('#location-results');
+  if (!results.length) {
+    host.innerHTML = '<div class="search-message">No matching places found. Try a city and country name.</div>';
+    return;
   }
+  host.innerHTML = results.map((item, index) => {
+    const meta = [item.admin1, item.country].filter(Boolean).join(', ');
+    return '<button class="location-result" type="button" data-place-index="' + index + '">' +
+      '<span class="result-pin">◎</span><span><b>' + escapeHTML(item.name) + '</b><small>' + escapeHTML(meta) + '</small></span>' +
+      '<small class="result-coords">' + Number(item.latitude).toFixed(2) + '° / ' + Number(item.longitude).toFixed(2) + '°</small></button>';
+  }).join('');
 }
 
-function boot() {
-  bindControls();
+async function searchLocation(query) {
+  const host = $('#location-results');
+  host.innerHTML = '<div class="search-message"><span class="mini-spinner"></span>Searching the geocoding index…</div>';
+  setSourceStatus('meteo', 'loading', 'SEARCHING');
   try {
-    planetView = new PlanetView($('#scene-container'), world, showSelection);
+    const result = await requestJSON(buildGeocodingUrl(query));
+    const results = Array.isArray(result.results) ? result.results : [];
+    state.suggestions = results;
+    renderLocationResults(results);
+    setSourceStatus('meteo', 'ready', 'GEOCODER READY');
+    updateNetworkState();
+    if (!results.length) setText('#place-meta', 'No geocoding match');
   } catch (error) {
-    console.error('GENESIS renderer initialisation failed:', error);
-    rendererAvailable = false;
-    $('#loading-state').classList.remove('hidden');
-    $('#loading-state').setAttribute('role', 'status');
-    $('#loading-state').innerHTML = '<span>3D VIEW UNAVAILABLE — WEBGL SUPPORT REQUIRED</span>';
+    host.innerHTML = '<div class="search-message error-copy">' + escapeHTML(error.message) + '</div>';
+    setSourceStatus('meteo', 'error', 'SOURCE ERROR');
+    updateNetworkState();
   }
-  $('#local-clock').textContent = timeLabel();
-  clockInterval = window.setInterval(() => { $('#local-clock').textContent = timeLabel(); }, 1000);
-  render();
-  animationFrame = requestAnimationFrame(animate);
-  window.addEventListener('pagehide', () => {
-    cancelAnimationFrame(animationFrame);
-    window.clearInterval(clockInterval);
-    planetView?.destroy();
-  }, { once: true });
 }
 
-boot();
+function renderWeather(weather) {
+  state.weather = weather;
+  const current = weather.current || {};
+  setText('#temperature-value', Number.isFinite(current.temperature_2m) ? numberFormat.format(current.temperature_2m) + '°' : '—');
+  setText('#humidity-value', Number.isFinite(current.relative_humidity_2m) ? numberFormat.format(current.relative_humidity_2m) + '%' : '—');
+  setText('#wind-value', Number.isFinite(current.wind_speed_10m) ? numberFormat.format(current.wind_speed_10m) : '—');
+  setText('#rain-value', Number.isFinite(current.precipitation) ? numberFormat.format(current.precipitation) : '—');
+  setText('#temperature-note', 'Feels ' + (Number.isFinite(current.apparent_temperature) ? numberFormat.format(current.apparent_temperature) + '°C' : '—'));
+  setText('#wind-note', 'km/h · ' + (Number.isFinite(current.wind_direction_10m) ? Math.round(current.wind_direction_10m) + '° direction' : '10 m'));
+  setText('#weather-description', Number.isFinite(Number(current.weather_code)) ? weatherDescription(current.weather_code) : 'Current conditions unavailable');
+  setText('#weather-time', current.time ? 'MODEL ' + current.time.replace('T', ' ') : 'Model time unavailable');
+  const hourly = weather.hourly || {};
+  const times = Array.isArray(hourly.time) ? hourly.time : [];
+  const values = Array.isArray(hourly.temperature_2m) ? hourly.temperature_2m : [];
+  let start = times.findIndex((time) => time >= String(current.time || ''));
+  if (start < 0) start = 0;
+  const labels = times.slice(start, start + 24);
+  drawLineChart('#forecast-chart', values.slice(start, start + 24), '°C');
+  setText('#forecast-start', labels[0] ? labels[0].slice(11, 16) : '—');
+  setText('#forecast-mid', labels[Math.floor(labels.length / 2)] ? labels[Math.floor(labels.length / 2)].slice(11, 16) : '—');
+  setText('#forecast-end', labels[labels.length - 1] ? labels[labels.length - 1].slice(11, 16) : '—');
+}
+
+function renderAirQuality(air) {
+  state.air = air;
+  const current = air.current || {};
+  const aqi = Number(current.european_aqi);
+  setText('#aqi-value', Number.isFinite(aqi) ? Math.round(aqi) : '—');
+  setText('#aqi-state', aqiDescription(aqi));
+  $('#aqi-state').className = 'aqi-state ' + (Number.isFinite(aqi) ? (aqi <= 40 ? 'good' : aqi <= 80 ? 'moderate' : 'poor') : '');
+  setText('#pm25-value', Number.isFinite(current.pm2_5) ? numberFormat.format(current.pm2_5) : '—');
+  setText('#pm10-value', Number.isFinite(current.pm10) ? numberFormat.format(current.pm10) : '—');
+  setText('#ozone-value', Number.isFinite(current.ozone) ? numberFormat.format(current.ozone) : '—');
+}
+
+function renderPower() {
+  const variable = state.powerVariable;
+  const values = state.power.map((point) => point[variable]);
+  const valid = state.power.filter((point) => Number.isFinite(point[variable]));
+  const unit = variable === 'T2M' ? '°C' : variable === 'PRECTOTCORR' ? 'mm/day' : '%';
+  drawLineChart('#power-chart', values, unit);
+  $('#power-variable').disabled = !valid.length;
+  const label = variable === 'T2M' ? '2 m air temperature' : variable === 'PRECTOTCORR' ? 'corrected precipitation' : 'relative humidity';
+  setText('#power-description', valid.length ? valid.length + ' daily grid values · ' + label : 'NASA POWER series not available for this location.');
+  setText('#power-start', state.power[0]?.date || '—');
+  setText('#power-end', state.power[state.power.length - 1]?.date || '—');
+}
+
+async function loadPlace(place) {
+  state.location = place;
+  state.power = [];
+  setEmptyWeather('Loading local weather and air-quality model data…');
+  setText('#place-name', place.name);
+  setText('#place-meta', [place.admin1, place.country].filter(Boolean).join(' · ') + ' / ' + Number(place.latitude).toFixed(3) + '°, ' + Number(place.longitude).toFixed(3) + '°');
+  setText('#map-coordinate', 'LAT ' + Number(place.latitude).toFixed(2) + '° / LON ' + Number(place.longitude).toFixed(2) + '°');
+  $('#location-results').innerHTML = '';
+  $('#location-query').value = place.name + (place.country ? ', ' + place.country : '');
+  state.globe?.setLocation(place.latitude, place.longitude);
+  setSourceStatus('meteo', 'loading', 'FETCHING');
+  const results = await Promise.allSettled([
+    requestJSON(buildWeatherUrl(place.latitude, place.longitude)),
+    requestJSON(buildAirQualityUrl(place.latitude, place.longitude)),
+    requestJSON(buildPowerUrl(place.latitude, place.longitude)),
+  ]);
+  const [weatherResult, airResult, powerResult] = results;
+  if (weatherResult.status === 'fulfilled') renderWeather(weatherResult.value);
+  else setText('#weather-description', 'Weather source unavailable: ' + weatherResult.reason.message);
+  if (airResult.status === 'fulfilled') renderAirQuality(airResult.value);
+  else setText('#aqi-state', 'Air-quality source unavailable');
+  if (powerResult.status === 'fulfilled') {
+    try { state.power = normalizePower(powerResult.value); renderPower(); }
+    catch (error) { setText('#power-description', error.message); }
+  } else {
+    setText('#power-description', 'NASA POWER unavailable: ' + powerResult.reason.message);
+    renderPower();
+  }
+  const weatherReady = weatherResult.status === 'fulfilled';
+  const airReady = airResult.status === 'fulfilled';
+  setSourceStatus('meteo', weatherReady || airReady ? 'ready' : 'error', weatherReady && airReady ? 'LIVE MODELS' : 'PARTIAL');
+  updateNetworkState();
+}
+
+function categoryLabel(event) {
+  return event.categories.map((item) => item.title).filter(Boolean).join(' / ') || 'Natural event';
+}
+function filteredEvents() {
+  if (state.filter === 'all') return state.events;
+  return state.events.filter((event) => event.categories.some((category) => category.id === state.filter));
+}
+function renderEvents() {
+  const list = $('#event-list');
+  const filtered = filteredEvents();
+  const geolocated = state.events.filter((event) => Number.isFinite(event.latitude) && Number.isFinite(event.longitude)).length;
+  setText('#event-count', String(state.events.length).padStart(2, '0'));
+  setText('#map-event-count', geolocated + ' GEOLOCATED EVENTS');
+  setText('#event-shown', 'SHOWING ' + filtered.length + ' / ' + state.events.length);
+  if (!filtered.length) {
+    list.innerHTML = '<div class="empty-state">No open events match this filter in the current NASA feed.</div>';
+    return;
+  }
+  list.innerHTML = filtered.slice(0, 36).map((event) => {
+    const selected = state.selectedEvent?.id === event.id ? ' selected' : '';
+    const coordinate = Number.isFinite(event.latitude) ? event.latitude.toFixed(1) + '°, ' + event.longitude.toFixed(1) + '°' : 'Location not geocoded';
+    const date = event.date ? shortDate(event.date) : 'Date not reported';
+    return '<button type="button" class="event-card' + selected + '" data-event-id="' + escapeHTML(event.id) + '">' +
+      '<span class="event-timeline"><i></i></span><span class="event-content"><span class="event-card-top"><b>' + escapeHTML(categoryLabel(event).toUpperCase()) + '</b><time>' + escapeHTML(date) + '</time></span>' +
+      '<strong>' + escapeHTML(event.title) + '</strong><small>' + escapeHTML(coordinate) + '</small></span><span class="event-arrow">↗</span></button>';
+  }).join('');
+}
+
+function renderEventFocus(event) {
+  if (!event) {
+    $('#focus-content').classList.add('hidden');
+    $('.focus-empty').classList.remove('hidden');
+    return;
+  }
+  $('.focus-empty').classList.add('hidden');
+  $('#focus-content').classList.remove('hidden');
+  setText('#focus-category', categoryLabel(event).toUpperCase());
+  setText('#focus-date', event.date ? shortDate(event.date) : 'DATE NOT REPORTED');
+  setText('#focus-title', event.title);
+  setText('#focus-description', event.description || 'NASA EONET does not provide a longer description for this event. Open the source record for the latest details.');
+  const source = event.sources[0]?.url || event.url || 'https://eonet.gsfc.nasa.gov/';
+  $('#focus-source').href = source;
+  $('#focus-source').textContent = event.sources[0]?.title ? 'SOURCE: ' + event.sources[0].title.toUpperCase() + ' ↗' : 'OPEN NASA RECORD ↗';
+  setText('#focus-location', Number.isFinite(event.latitude) ? 'LAT ' + event.latitude.toFixed(3) + '° / LON ' + event.longitude.toFixed(3) + '°' : 'NO COORDINATES REPORTED');
+  setText('#focus-magnitude', event.magnitudeValue !== null ? event.magnitudeValue + ' ' + event.magnitudeUnit + (event.magnitudeDescription ? ' · ' + event.magnitudeDescription : '') : 'NO MAGNITUDE REPORTED');
+  setText('#focus-status', event.closed ? 'CLOSED ' + shortDate(event.closed) : 'OPEN EVENT');
+  if (Number.isFinite(event.latitude) && Number.isFinite(event.longitude)) {
+    setText('#map-coordinate', 'LAT ' + event.latitude.toFixed(2) + '° / LON ' + event.longitude.toFixed(2) + '°');
+    state.globe?.focus(event.latitude, event.longitude);
+  }
+}
+function selectEvent(id) {
+  const event = state.events.find((item) => item.id === id);
+  if (!event) return;
+  state.selectedEvent = event;
+  renderEvents();
+  renderEventFocus(event);
+}
+async function loadEvents() {
+  setSourceStatus('nasa', 'loading', 'FETCHING');
+  $('#event-list').innerHTML = '<div class="empty-state"><span class="mini-spinner"></span>Updating NASA EONET events…</div>';
+  try {
+    const url = new URL(SOURCES.nasaEvents);
+    url.search = new URLSearchParams({ status: 'open', limit: '100', days: '90' }).toString();
+    const payload = await requestJSON(url.toString());
+    state.events = (Array.isArray(payload.events) ? payload.events : []).map(normalizeEvent);
+    state.selectedEvent = null;
+    state.globe?.addEvents(state.events);
+    renderEvents();
+    renderEventFocus(null);
+    setSourceStatus('nasa', 'ready', 'FEED OK');
+    setText('#event-updated', 'RETRIEVED ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+  } catch (error) {
+    $('#event-list').innerHTML = '<div class="empty-state error-copy">NASA EONET could not be reached: ' + escapeHTML(error.message) + '</div>';
+    setSourceStatus('nasa', 'error', 'SOURCE ERROR');
+  }
+  updateNetworkState();
+}
+
+function renderBioResults(payload) {
+  const results = Array.isArray(payload.results) ? payload.results : [];
+  state.bioRecords = results;
+  $('#bio-summary').innerHTML = '<span>INDEX MATCHES</span><b>' + numberFormat.format(Number(payload.count) || 0) + ' georeferenced occurrence records</b>';
+  if (!results.length) {
+    $('#bio-results').innerHTML = '<div class="empty-state">No georeferenced occurrence records were returned for this query.</div>';
+    return;
+  }
+  $('#bio-results').innerHTML = results.map((record, index) => {
+    const image = Array.isArray(record.media) ? record.media.find((item) => item.type === 'StillImage' && item.identifier) : null;
+    const name = record.species || record.scientificName || 'Unidentified taxon';
+    const place = [record.locality, record.stateProvince, record.country].filter(Boolean).join(', ');
+    const date = record.eventDate || record.year || 'Date not supplied';
+    const coordinates = Number.isFinite(record.decimalLatitude) && Number.isFinite(record.decimalLongitude)
+      ? record.decimalLatitude.toFixed(3) + '°, ' + record.decimalLongitude.toFixed(3) + '°' : 'No coordinates';
+    return '<article class="bio-record">' +
+      (image ? '<img class="bio-image" loading="lazy" src="' + escapeHTML(image.identifier) + '" alt="' + escapeHTML(name) + '" referrerpolicy="no-referrer">' : '<div class="bio-image no-image"><span>NO<br>MEDIA</span></div>') +
+      '<div class="bio-record-body"><a class="bio-name" href="https://www.gbif.org/occurrence/' + encodeURIComponent(record.key) + '" target="_blank" rel="noreferrer">' + escapeHTML(name) + ' ↗</a>' +
+      '<small>' + escapeHTML(place || 'Location not provided') + '</small><small>' + escapeHTML(String(date)) + ' · ' + escapeHTML(coordinates) + '</small>' +
+      '<div class="bio-record-foot"><span>' + escapeHTML(record.basisOfRecord || 'Occurrence') + '</span><span>GBIF ' + escapeHTML(record.key) + '</span>' +
+      (Number.isFinite(record.decimalLatitude) && Number.isFinite(record.decimalLongitude) ? '<button type="button" class="record-focus" data-record-index="' + index + '">VIEW ON GLOBE ↗</button>' : '') +
+      '</div></div></article>';
+  }).join('');
+}
+
+async function searchBiodiversity(query) {
+  setSourceStatus('gbif', 'loading', 'SEARCHING');
+  $('#bio-results').innerHTML = '<div class="empty-state"><span class="mini-spinner"></span>Querying the GBIF occurrence index…</div>';
+  $('#bio-summary').innerHTML = '<span>QUERY</span><b>' + escapeHTML(query) + '</b>';
+  try {
+    const payload = await requestJSON(buildGbifUrl(query));
+    renderBioResults(payload);
+    setSourceStatus('gbif', 'ready', 'INDEX OK');
+  } catch (error) {
+    $('#bio-results').innerHTML = '<div class="empty-state error-copy">GBIF search failed: ' + escapeHTML(error.message) + '</div>';
+    setSourceStatus('gbif', 'error', 'SOURCE ERROR');
+  }
+  updateNetworkState();
+}
+
+function setImageryStatus(result) {
+  const loader = $('#globe-loader');
+  const error = $('#globe-error');
+  if (result.mode === 'current') {
+    setText('#imagery-status', result.label);
+    setText('#imagery-date', 'OBSERVED ' + result.date);
+    setText('#map-caption-sub', 'MODIS TERRA · ' + result.date + ' · NASA GIBS');
+    error.classList.add('hidden');
+  } else if (result.mode === 'archive') {
+    setText('#imagery-status', 'ARCHIVAL TRUE COLOUR');
+    setText('#imagery-date', '2001 COMPOSITE');
+    setText('#map-caption-sub', 'NASA BLUE MARBLE · MODIS TERRA · 2001');
+    error.classList.add('hidden');
+  } else {
+    setText('#imagery-status', 'IMAGERY OFFLINE');
+    setText('#imagery-date', 'NO IMAGE');
+    error.classList.remove('hidden');
+  }
+  loader.classList.add('hidden');
+}
+
+async function refreshAll() {
+  const button = $('#refresh-button');
+  button.classList.add('spinning');
+  await Promise.allSettled([loadEvents(), state.location ? loadPlace(state.location) : Promise.resolve()]);
+  state.refreshedAt = new Date();
+  setText('#last-refresh', 'UPDATED ' + state.refreshedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+  button.classList.remove('spinning');
+}
+
+function bindEvents() {
+  $('#location-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const query = $('#location-query').value.trim();
+    if (query.length >= 2) searchLocation(query);
+  });
+  $('#location-results').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-place-index]');
+    if (!button) return;
+    const place = state.suggestions[Number(button.dataset.placeIndex)];
+    if (place) loadPlace(place);
+  });
+  $('#event-list').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-event-id]');
+    if (button) selectEvent(button.dataset.eventId);
+  });
+  $('#event-filters').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-filter]');
+    if (!button) return;
+    state.filter = button.dataset.filter;
+    $('#event-filters').querySelectorAll('button').forEach((item) => item.classList.toggle('active', item === button));
+    renderEvents();
+  });
+  $('#event-refresh').addEventListener('click', loadEvents);
+  $('#refresh-button').addEventListener('click', refreshAll);
+  $('#reset-view').addEventListener('click', () => state.globe?.reset());
+  $('#bio-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const query = $('#bio-query').value.trim();
+    if (query.length >= 2) searchBiodiversity(query);
+  });
+  document.querySelectorAll('.sample-query').forEach((button) => button.addEventListener('click', () => {
+    $('#bio-query').value = button.dataset.query;
+    searchBiodiversity(button.dataset.query);
+  }));
+  $('#bio-results').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-record-index]');
+    if (!button) return;
+    const record = state.bioRecords[Number(button.dataset.recordIndex)];
+    if (!record) return;
+    state.globe?.setLocation(record.decimalLatitude, record.decimalLongitude);
+    state.globe?.focus(record.decimalLatitude, record.decimalLongitude);
+    setText('#map-coordinate', 'LAT ' + record.decimalLatitude.toFixed(2) + '° / LON ' + record.decimalLongitude.toFixed(2) + '°');
+  });
+  $('#power-variable').addEventListener('change', (event) => {
+    state.powerVariable = event.target.value;
+    renderPower();
+  });
+  window.addEventListener('resize', () => {
+    if (state.weather) renderWeather(state.weather);
+    if (state.power.length) renderPower();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') $('#location-results').innerHTML = '';
+  });
+}
+
+function updateClock() {
+  setText('#utc-clock', new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  }).format(new Date()) + ' UTC');
+}
+
+function initialize() {
+  bindEvents();
+  updateClock();
+  window.setInterval(updateClock, 1000);
+  setEmptyWeather('Search for a place to load real model output.');
+  state.globe = new EarthGlobe($('#globe-container'), selectEvent, setImageryStatus);
+  state.globe.loadImagery().catch(() => {});
+  loadEvents();
+}
+initialize();

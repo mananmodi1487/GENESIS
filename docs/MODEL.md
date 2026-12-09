@@ -1,62 +1,27 @@
-# GENESIS model notes
+# Observation model and limits
 
-This document describes the current implementation, not a claim of scientific validity. All environmental values are dimensionless indices except temperature (°C-like model units), and all population values are abstract inhabitants.
+GENESIS is an observation interface. It is not a simulation of a fictional world and does not claim to forecast Earth's ecosystems.
 
-## State
+## Source-to-view pipeline
 
-The world state contains:
+1. NASA GIBS supplies a dated true-colour satellite visualisation. A historical NASA Blue Marble composite may be shown only as a clearly labelled fallback.
+2. NASA EONET supplies curated event records. Event geometry is read from the latest geometry attached to each record. A record without usable coordinates is not plotted.
+3. Open-Meteo geocoding resolves a user-entered place to coordinates. The selected coordinates are passed to the weather and air-quality endpoints.
+4. NASA POWER supplies a dated daily parameter series. Missing-value sentinels are omitted from charting.
+5. GBIF supplies occurrence records for an explicit search. Each record is linked to its original GBIF occurrence page; supplied record media is displayed only when present.
 
-- calendar: `year`, `day`, `elapsedDays` and a fractional day accumulator;
-- environment: `biomass`, `temperature`, `water`, `climate`, `energy` and `resilience`;
-- populations: three species ledgers and eight settlement ledgers;
-- visible sample: up to 2,000 organism records with location, age and vitality;
-- reproducibility: world seed and the current 32-bit pseudo-random generator state;
-- observations: a 12-entry event log and 36-entry metric history.
+## Important distinctions
 
-The population invariant is:
+- Satellite imagery is not a live video stream. Its observation date is presented separately from the time the browser fetched the image.
+- Weather and air-quality values are model output for a grid cell. They are not necessarily measurements from a nearby physical station.
+- NASA POWER is gridded daily data. The location coordinate selects a grid value; it does not make the result a point sensor observation.
+- EONET is an event metadata and curation service. An event marker indicates the geometry supplied by the record, not a complete hazard footprint or an authoritative warning.
+- GBIF is an index of contributed occurrence records. It does not represent total population, abundance or all species present in a place.
 
-```text
-sum(species.population) == world.population
-sum(settlement.population) == world.population
-```
+## Missing data
 
-The visible sample is deliberately not included in either sum.
+If a source fails, the related panel remains empty or displays a source error. No random values, placeholder event markers, estimated populations, synthetic species lists or interpolated locations are substituted.
 
-## Update order
+## Reproducibility
 
-Each model day advances in a fixed order:
-
-1. Advance the 360-day calendar and calculate seasonal phase.
-2. Update accessible water using seasonal input, stochastic rainfall, biomass feedback and temperature-dependent evaporation.
-3. Update temperature, biomass, energy and resilience with bounded state transitions.
-4. Derive the climate index from thermal, water and biomass penalties plus resilience.
-5. Update settlement prosperity, habitat and aggregate population under a carrying-capacity term.
-6. Reconcile the total population across ecological classes using a small suitability-weighted adjustment.
-7. Move sampled organisms and update their vitality.
-8. Optionally record a seeded natural event and a periodic history observation.
-
-The order is intentional: changes later in the sequence observe the earlier changes from the same simulated day.
-
-## Suitability
-
-Each ecological class has an ideal temperature and resource requirements. Thermal suitability is a smooth exponential falloff around its ideal temperature. Water, biomass and climate contribute bounded resource factors. A weighted suitability score influences class population shares and sampled-organism vitality.
-
-The model does not include explicit births, deaths, predation, genetics, migration networks or spatially resolved resource fields. Settlement habitat and water-access traits are local modifiers, not geographic raster cells.
-
-## Determinism
-
-The core uses a linear-congruential pseudo-random generator with a 32-bit state. For the same seed, scenario and sequence of calls, the model produces the same state sequence. Export files preserve the current generator state and fractional day accumulator so an imported run can continue from the same point.
-
-The star field has a separate fixed seed and is visual-only. Three.js rendering time does not affect simulation time.
-
-## Interventions
-
-Interventions apply bounded state changes to water, biomass, temperature, energy or resilience. They do not directly invent a population outcome. Subsequent daily updates respond to the altered environmental state using the same rules as the rest of the simulation.
-
-## Known limits
-
-- The planet surface is a procedural shader, not a GIS or physical terrain dataset.
-- Environmental indices are global averages; settlement-specific resource fields are simplified modifiers.
-- Organism markers are a visual sample and do not represent the complete population.
-- Climate and ecological rules have not been calibrated, peer reviewed or validated against observations. Long-run regression tests check numerical stability and ledger consistency; they do not establish scientific validity.
-- Numerical stability is protected with bounds and tests, but long-run behaviour should be treated as an experiment, not a forecast.
+The source endpoint builders and payload normalisers are isolated in the data module. Their deterministic behaviour is covered by offline tests. Live data availability is time-dependent and cannot be guaranteed by a local unit test.

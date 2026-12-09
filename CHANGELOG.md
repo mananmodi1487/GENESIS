@@ -1,16 +1,13 @@
 # Changelog
 
-## 0.2.0 — World Systems
+## 1.0.0 — Real-world observatory
 
-- Reworked the biosphere update rules around bounded environmental feedback and suitability-weighted ecological classes.
-- Enforced population reconciliation across species and settlement ledgers.
-- Added balanced, arid and ecological-recovery initial conditions.
-- Added reproducible world exports and imports, including the pseudo-random generator state and fractional day accumulator.
-- Added recent-history plotting, resilience monitoring, seed copying and 8× simulation speed.
-- Made the 3D star field reproducible and separated simulation-state synchronisation from the render loop.
-- Added explicit model boundaries and updated automated regression coverage.
-
-## 0.1.0 — First Light
-
-- Initial procedural 3D planet, observable settlements and sample organisms.
-- Initial rule-driven biosphere model, time controls and intervention lab.
+- Replaced the fictional procedurally generated biosphere with a real Earth observation workspace.
+- Added dated NASA GIBS satellite imagery and a clearly labelled historical Blue Marble fallback.
+- Added NASA EONET natural-event feed, coordinate-aware globe markers, category filters and source links.
+- Added Open-Meteo place search, current weather and hourly forecast chart.
+- Added Open-Meteo air-quality model outputs with explicit model-estimate labelling.
+- Added NASA POWER daily time-series charts with missing-value handling.
+- Added GBIF georeferenced occurrence search, per-record links and provider-supplied media.
+- Removed fictional species, settlements, populations, random event generation and non-scientific intervention controls.
+- Added offline tests for source URL construction and payload normalisation.

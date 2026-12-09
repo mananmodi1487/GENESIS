@@ -1,144 +1,72 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LivingWorld } from '../src/simulation.js';
+import {
+  buildGibsUrl, buildWeatherUrl, buildPowerUrl, buildGbifUrl,
+  normalizeEvent, normalizePower, weatherDescription, aqiDescription, geometryCenter,
+} from '../src/data.js';
 
-function assertLedger(world) {
-  const snapshot = world.getSnapshot();
-  assert.equal(snapshot.species.reduce((sum, species) => sum + species.population, 0), snapshot.population);
-  assert.equal(snapshot.settlements.reduce((sum, settlement) => sum + settlement.population, 0), snapshot.population);
-  assert.ok(snapshot.biomass >= 5 && snapshot.biomass <= 99.5);
-  assert.ok(snapshot.water >= 4 && snapshot.water <= 99);
-  assert.ok(snapshot.climate >= 0 && snapshot.climate <= 100);
-  assert.ok(snapshot.energy >= 5 && snapshot.energy <= 100);
-  assert.ok(snapshot.resilience >= 5 && snapshot.resilience <= 99);
-}
-
-test('world starts with reconciled population, species and settlement ledgers', () => {
-  const world = new LivingWorld();
-  const snapshot = world.getSnapshot();
-  assert.equal(snapshot.population, 12480);
-  assert.equal(snapshot.settlements.length, 8);
-  assert.equal(snapshot.agents.length, 260);
-  assertLedger(world);
+test('NASA GIBS imagery request is a dated true-colour WMS request', () => {
+  const url = new URL(buildGibsUrl('2026-12-01'));
+  assert.equal(url.hostname, 'gibs.earthdata.nasa.gov');
+  assert.equal(url.searchParams.get('LAYERS'), 'MODIS_Terra_CorrectedReflectance_TrueColor');
+  assert.equal(url.searchParams.get('TIME'), '2026-12-01');
+  assert.equal(url.searchParams.get('BBOX'), '-180,-90,180,90');
 });
-
-test('paused worlds do not advance', () => {
-  const world = new LivingWorld();
-  world.step(10);
-  assert.equal(world.elapsedDays, 0);
-  assert.equal(world.day, 1);
+test('Open-Meteo request uses selected coordinates and declared current variables', () => {
+  const url = new URL(buildWeatherUrl(23.02, 72.57));
+  assert.equal(url.searchParams.get('latitude'), '23.02');
+  assert.equal(url.searchParams.get('longitude'), '72.57');
+  assert.ok(url.searchParams.get('current').includes('temperature_2m'));
 });
-
-test('running the world advances time and keeps every ledger consistent', () => {
-  const world = new LivingWorld();
-  world.setPaused(false);
-  world.step(12);
-  assert.ok(world.elapsedDays > 0);
-  assertLedger(world);
-  for (let index = 0; index < 500; index += 1) world.step(0.1);
-  assertLedger(world);
+test('NASA POWER uses daily parameters and a bounded observation window', () => {
+  const url = new URL(buildPowerUrl(23, 72, new Date('2026-12-09T00:00:00Z')));
+  assert.equal(url.searchParams.get('parameters'), 'T2M,PRECTOTCORR,RH2M,WS2M,ALLSKY_SFC_SW_DWN');
+  assert.equal(url.searchParams.get('end'), '20261204');
+  assert.equal(url.searchParams.get('start'), '20261031');
 });
-
-test('interventions modify intended variables and leave the ledgers reconciled', () => {
-  const world = new LivingWorld();
-  const before = world.getSnapshot();
-  assert.equal(world.intervene('rain'), true);
-  const after = world.getSnapshot();
-  assert.ok(after.water > before.water);
-  assert.ok(after.biomass > before.biomass);
-  assert.match(after.events[0].message, /Precipitation/);
-  assertLedger(world);
+test('GBIF query is encoded and limited to georeferenced occurrence records', () => {
+  const url = new URL(buildGbifUrl('Panthera tigris'));
+  assert.equal(url.searchParams.get('q'), 'Panthera tigris');
+  assert.equal(url.searchParams.get('hasCoordinate'), 'true');
 });
-
-test('unknown interventions are rejected without changing state', () => {
-  const world = new LivingWorld();
-  const before = world.serialize();
-  assert.equal(world.intervene('warp-drive'), false);
-  assert.equal(world.water, before.water);
-  assert.equal(world.population, before.population);
+test('NASA EONET point events normalise reported coordinates and source links', () => {
+  const event = normalizeEvent({
+    id: 'EONET_123', title: 'Test event',
+    categories: [{ id: 'wildfires', title: 'Wildfires' }],
+    sources: [{ id: 'EO', title: 'Earth Observatory', url: 'https://earthobservatory.nasa.gov/' }],
+    geometry: [{ date: '2026-12-01T00:00:00Z', type: 'Point', coordinates: [72.5, 23] }],
+  });
+  assert.equal(event.latitude, 23);
+  assert.equal(event.longitude, 72.5);
+  assert.equal(event.categories[0].id, 'wildfires');
+  assert.equal(event.sources[0].url, 'https://earthobservatory.nasa.gov/');
 });
-
-test('seeded worlds are reproducible from the same seed and scenario', () => {
-  const left = new LivingWorld({ seed: 42, scenario: 'arid' });
-  const right = new LivingWorld({ seed: 42, scenario: 'arid' });
-  assert.deepEqual(left.getSnapshot().agents, right.getSnapshot().agents);
-  assert.deepEqual(left.getSnapshot().settlements, right.getSnapshot().settlements);
-  left.setPaused(false);
-  right.setPaused(false);
-  left.step(5);
-  right.step(5);
-  assert.deepEqual(left.serialize(), right.serialize());
+test('polygon coordinates are reduced to their geometric coordinate mean', () => {
+  const center = geometryCenter({ type: 'Polygon', coordinates: [[[10,20],[14,20],[14,24],[10,24],[10,20]]] });
+  assert.ok(Math.abs(center.latitude - 21.6) < 0.001);
+  assert.ok(Math.abs(center.longitude - 11.6) < 0.001);
 });
-
-test('calendar rolls into a new year after 360 days', () => {
-  const world = new LivingWorld();
-  world.day = 360;
-  world.setPaused(false);
-  world.step(1.25);
-  assert.equal(world.year, 2);
-  assert.equal(world.day, 1);
+test('NASA POWER missing sentinels are excluded without inventing values', () => {
+  const points = normalizePower({ properties: { parameter: {
+    T2M: { '20261201': 23.5, '20261202': -999 },
+    PRECTOTCORR: { '20261201': 0.2, '20261202': -999 },
+    RH2M: { '20261201': 61, '20261202': 50 },
+    WS2M: { '20261201': 1.4, '20261202': 1.1 },
+  } } });
+  assert.equal(points.length, 2);
+  assert.equal(points[0].T2M, 23.5);
+  assert.equal(points[1].T2M, null);
+  assert.equal(points[1].RH2M, 50);
 });
-
-test('scenario presets establish meaningfully different starting conditions', () => {
-  const baseline = new LivingWorld({ seed: 9, scenario: 'baseline' }).getSnapshot();
-  const arid = new LivingWorld({ seed: 9, scenario: 'arid' }).getSnapshot();
-  const recovery = new LivingWorld({ seed: 9, scenario: 'recovery' }).getSnapshot();
-  assert.ok(arid.water < baseline.water);
-  assert.ok(recovery.biomass > baseline.biomass);
-  assert.ok(recovery.resilience > arid.resilience);
+test('WMO weather and European AQI values map to readable labels', () => {
+  assert.equal(weatherDescription(95), 'Thunderstorm');
+  assert.equal(weatherDescription(0), 'Clear sky');
+  assert.equal(aqiDescription(10), 'Good');
+  assert.equal(aqiDescription(72), 'Poor');
+  assert.equal(aqiDescription(140), 'Extremely poor');
 });
-
-test('export and import preserve the world and the next random outcomes', () => {
-  const original = new LivingWorld({ seed: 713, scenario: 'recovery' });
-  original.setPaused(false);
-  original.step(5.35);
-  original.intervene('rain');
-  const restored = LivingWorld.fromJSON(JSON.stringify(original.serialize()));
-  restored.setPaused(false);
-  original.setPaused(false);
-  assert.equal(restored.seed, original.seed);
-  assert.equal(restored.elapsedDays, original.elapsedDays);
-  original.step(7.2);
-  restored.step(7.2);
-  assert.deepEqual(restored.serialize(), original.serialize());
-});
-
-test('invalid world exports are rejected', () => {
-  assert.throws(() => LivingWorld.fromJSON('{"format":"NOPE"}'), /supported GENESIS/);
-  const malformed = new LivingWorld().serialize();
-  malformed.agents = [];
-  assert.throws(() => LivingWorld.fromJSON(malformed), /organism sample/);
-});
-
-test('reset can change scenario and seed without replacing the world instance', () => {
-  const world = new LivingWorld();
-  const reference = world;
-  world.reset({ seed: 99, scenario: 'arid' });
-  assert.equal(world, reference);
-  assert.equal(world.seed, 99);
-  assert.equal(world.scenario, 'arid');
-  assert.equal(world.elapsedDays, 0);
-  assertLedger(world);
-});
-
-
-test('all presets remain bounded and ledger-consistent over a long run', () => {
-  for (const scenario of LivingWorld.scenarios) {
-    const world = new LivingWorld({ seed: 20261209, scenario });
-    world.setPaused(false);
-    for (let index = 0; index < 338; index += 1) world.step(40);
-    const snapshot = world.getSnapshot();
-    assert.ok(snapshot.elapsedDays >= 360 * 30);
-    assert.ok(snapshot.population > 1800);
-    assert.ok(snapshot.biomass > 5 && snapshot.biomass < 99.5);
-    assert.ok(snapshot.water > 4 && snapshot.water < 99);
-    assert.ok(snapshot.temperature > -8 && snapshot.temperature < 44);
-    assertLedger(world);
-  }
-});
-
-test('the arid preset starts with a lower climate index than the balanced preset', () => {
-  const baseline = new LivingWorld({ seed: 18, scenario: 'baseline' }).getSnapshot();
-  const arid = new LivingWorld({ seed: 18, scenario: 'arid' }).getSnapshot();
-  assert.ok(arid.climate < baseline.climate);
+test('invalid event coordinates remain unlocated, never guessed', () => {
+  const event = normalizeEvent({ id: 'x', geometry: [{ type: 'Point', coordinates: ['unknown', null] }] });
+  assert.equal(event.latitude, null);
+  assert.equal(event.longitude, null);
 });
