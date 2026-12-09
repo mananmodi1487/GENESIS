@@ -3,7 +3,7 @@ import { EarthGlobe } from './planet.js';
 import {
   SOURCES, requestJSON, buildGeocodingUrl, buildWeatherUrl, buildAirQualityUrl,
   buildPowerUrl, buildGbifUrl, normalizeEvent, normalizePower,
-  weatherDescription, aqiDescription, shortDate,
+  weatherDescription, aqiDescription, shortDate, validNumericSamples, eventMatchesCategory,
 } from './data.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -52,7 +52,7 @@ function drawLineChart(selector, values, unit) {
     const y = top + (bottom - top) * i / 3;
     ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
   }
-  const valid = values.map((value, index) => ({ value: Number(value), index })).filter((point) => Number.isFinite(point.value));
+  const valid = validNumericSamples(values);
   if (valid.length < 2) {
     ctx.fillStyle = '#71818b'; ctx.font = '11px sans-serif'; ctx.fillText('No data series available', 8, height / 2);
     return;
@@ -63,9 +63,15 @@ function drawLineChart(selector, values, unit) {
   const xAt = (index) => left + index / Math.max(1, values.length - 1) * (right - left);
   const yAt = (value) => bottom - (value - min) / spread * (bottom - top);
   ctx.beginPath();
-  valid.forEach((point, index) => {
-    const x = xAt(point.index), y = yAt(point.value);
-    if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  let segmentOpen = false;
+  values.forEach((rawValue, index) => {
+    if (rawValue === null || rawValue === undefined || rawValue === '' || !Number.isFinite(Number(rawValue))) {
+      segmentOpen = false;
+      return;
+    }
+    const x = xAt(index), y = yAt(Number(rawValue));
+    if (segmentOpen) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    segmentOpen = true;
   });
   ctx.strokeStyle = '#a4d9c2'; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
   const last = valid[valid.length - 1];
@@ -157,10 +163,17 @@ function renderPower() {
   const variable = state.powerVariable;
   const values = state.power.map((point) => point[variable]);
   const valid = state.power.filter((point) => Number.isFinite(point[variable]));
-  const unit = variable === 'T2M' ? '°C' : variable === 'PRECTOTCORR' ? 'mm/day' : '%';
-  drawLineChart('#power-chart', values, unit);
+  const units = { T2M: '°C', PRECTOTCORR: 'mm/day', RH2M: '%', WS2M: 'm/s', ALLSKY_SFC_SW_DWN: 'kWh/m²/day' };
+  const labels = {
+    T2M: '2 m air temperature',
+    PRECTOTCORR: 'corrected precipitation',
+    RH2M: 'relative humidity',
+    WS2M: '2 m wind speed',
+    ALLSKY_SFC_SW_DWN: 'all-sky surface shortwave radiation',
+  };
+  drawLineChart('#power-chart', values, units[variable] || '');
   $('#power-variable').disabled = !valid.length;
-  const label = variable === 'T2M' ? '2 m air temperature' : variable === 'PRECTOTCORR' ? 'corrected precipitation' : 'relative humidity';
+  const label = labels[variable] || 'parameter';
   setText('#power-description', valid.length ? valid.length + ' daily grid values · ' + label : 'NASA POWER series not available for this location.');
   setText('#power-start', state.power[0]?.date || '—');
   setText('#power-end', state.power[state.power.length - 1]?.date || '—');
@@ -205,7 +218,7 @@ function categoryLabel(event) {
 }
 function filteredEvents() {
   if (state.filter === 'all') return state.events;
-  return state.events.filter((event) => event.categories.some((category) => category.id === state.filter));
+  return state.events.filter((event) => eventMatchesCategory(event, state.filter));
 }
 function renderEvents() {
   const list = $('#event-list');
