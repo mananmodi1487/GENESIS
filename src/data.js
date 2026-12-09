@@ -194,7 +194,7 @@ export function aqiDescription(value) {
 
 export function validNumericSamples(values) {
   return values.map((value, index) => ({ value, index }))
-    .filter(({ value }) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)))
+    .filter(({ value }) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) && Number(value) > -900)
     .map(({ value, index }) => ({ value: Number(value), index }));
 }
 
