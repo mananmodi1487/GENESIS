@@ -75,7 +75,6 @@ test('missing chart values remain gaps and are never coerced to zero', () => {
   const samples = validNumericSamples([21, null, undefined, -999, 24, '']);
   assert.deepEqual(samples, [
     { value: 21, index: 0 },
-    { value: -999, index: 3 },
     { value: 24, index: 4 },
   ]);
 });
