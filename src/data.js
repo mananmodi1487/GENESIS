@@ -1,7 +1,7 @@
 export const SOURCES = {
   nasaEvents: 'https://eonet.gsfc.nasa.gov/api/v3/events',
   gibsWms: 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi',
-  blueMarble: 'https://assets.science.nasa.gov/dynamicimage/assets/science/esd/eo/content-feature/bluemarble/images/land_ocean_ice_2048.jpg',
+  blueMarble: 'https://svs.gsfc.nasa.gov/vis/a000000/a002900/a002915/bluemarble-2048.png',
   openMeteo: 'https://api.open-meteo.com/v1/forecast',
   geocoding: 'https://geocoding-api.open-meteo.com/v1/search',
   airQuality: 'https://air-quality-api.open-meteo.com/v1/air-quality',
